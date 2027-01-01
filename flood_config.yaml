@@ -1,0 +1,21 @@
+project: paper1_multisensor_gated_fusion
+seed_list: [42, 123, 2026]
+epochs: 30
+batch_size: 8
+learning_rate: 0.001
+threshold: 0.5
+patience: 8
+models: [unet, deeplabv3plus, segformer, early_fusion, gated_fusion]
+primary_model: gated_fusion
+include_s2: true
+include_dem: true
+include_indices: true
+normalizer_sample_patches: 256
+external_index: null
+adaptation:
+  enabled: false
+  train_protocol: P2_train
+  val_protocol: P2_val
+  test_protocol: P2_test
+  epochs: 8
+  learning_rate: 0.0001

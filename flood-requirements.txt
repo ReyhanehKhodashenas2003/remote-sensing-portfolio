@@ -1,0 +1,4 @@
+torch
+rasterio
+PyYAML
+segmentation-models-pytorch
