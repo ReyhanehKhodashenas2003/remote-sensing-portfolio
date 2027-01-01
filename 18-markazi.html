@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <title>Markazi WebGIS</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@9.0.0/ol.css">
+  <link rel="stylesheet" href="18-markazi.css">
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600&display=swap" rel="stylesheet">
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js"></script>
+</head>
+<body>
+  <div id="header">
+    🗺️ سامانه وب GIS استان مرکزی <span>Markazi WebGIS</span>
+  </div>
+
+  <div id="app">
+    <div id="sidebar">
+      <div class="panel">
+        <b>لایه‌های GeoServer</b><p>نمایش این لایه‌ها به سرور محلی نیاز دارد. ابزارهای ترسیم و اندازه‌گیری مستقل هستند.</p>
+        <label><input type="checkbox" id="boundary"> مرز استان</label>
+        <label><input type="checkbox" id="traffic1"> Traffic Area</label>
+        <label><input type="checkbox" id="traffic2"> Traffic Line</label>
+        <label><input type="checkbox" id="transport1"> Transport Area</label>
+        <label><input type="checkbox" id="transport2"> Transport Line</label>
+        <label><input type="checkbox" id="water"> Water</label>
+        <label><input type="checkbox" id="waterways"> Waterways</label>
+        <label><input type="checkbox" id="orthoCheck"> 🛰️ تصاویر ارتوفتو </label>
+      </div>
+
+      <div class="panel">
+        <b>✏️ ترسیم</b>
+        <button class="draw-point" onclick="addDraw('Point')">📍 نقطه</button>
+        <button class="draw-line" onclick="addDraw('LineString')">📏 خط</button>
+        <button class="draw-polygon" onclick="addDraw('Polygon')">⬡ چندضلعی</button>
+        <br><br>
+        <b>📐 اندازه‌گیری</b>
+        <button class="measure-dist" onclick="measureDistance()">📏 طول</button>
+        <button class="measure-area" onclick="measureArea()">⬡ مساحت</button>
+      </div>
+
+      <div class="panel">
+        <b>🔧 ابزارها</b>
+        <button class="undo" onclick="undoDraw()">↩️ برگشت</button>
+        <button class="delete" onclick="deleteDraw()">🗑️ حذف همه</button>
+        <button class="export" onclick="exportGeoJSON()">📥 خروجی GeoJSON</button>
+      </div>
+
+      <div class="panel">
+        <b>📖 راهنما</b>
+        <div style="font-size:13px;color:#555;">— Traffic: مسیرها<br>— Water: منابع آبی<br>— Transport: حمل‌ونقل</div>
+      </div>
+    </div>
+
+    <div id="map-container">
+      <div id="toolbar">
+        <button onclick="map.getView().setZoom(map.getView().getZoom()+1)">+</button>
+        <button onclick="map.getView().setZoom(map.getView().getZoom()-1)">−</button>
+        <button onclick="map.getView().setCenter(ol.proj.fromLonLat([49.7,34.1]))">🏠</button>
+      </div>
+
+      <div id="map">
+        <div id="popup">
+          <a id="popup-closer">✖</a>
+          <div id="popup-content"></div>
+        </div>
+      </div>
+
+      <div id="mouse-position" class="custom-mouse-position"></div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/ol@9.0.0/dist/ol.js"></script>
+  <script>
+    // ---------- تعریف سیستم مختصات EPSG:32639 (UTM Zone 39N) ----------
+    proj4.defs("EPSG:32639", "+proj=utm +zone=39 +datum=WGS84 +units=m +no_defs");
+    ol.proj.proj4.register(proj4);
+
+    // ---------- ۱. لایه نقشه پایه آنلاین OpenStreetMap کل ایران و جهان ----------
+    const osmBaseLayer = new ol.layer.Tile({
+      source: new ol.source.OSM()
+    });
+
+    // ---------- ۲. لایه ارتوفتو (یکپارچه - بدون تاری، بدون کادر سفید و کاملاً شفاف) ----------
+    const ortho = new ol.layer.Image({
+      visible: false, // در ابتدا غیرفعال است
+      source: new ol.source.ImageWMS({
+        url: 'http://localhost:8080/geoserver/project_1/wms',
+        params: {
+          'LAYERS': 'project_1:markazi_ortho',
+          'FORMAT': 'image/png',   // استفاده از PNG برای حذف کادر سفید و فعال شدن شفافیت
+          'TRANSPARENT': true     // شیشه‌ای کردن فضاهای خالی اطراف عکس
+        },
+        ratio: 1,
+        serverType: 'geoserver',
+        crossOrigin: 'anonymous'
+      })
+    });
+
+    // ---------- ۳. لایه مرز استان مرکزی ----------
+    const base = new ol.layer.Tile({
+      visible: false,
+      opacity: 0.5,
+      source: new ol.source.TileWMS({
+        url: 'http://localhost:8080/geoserver/project_1/wms',
+        params: {
+          'LAYERS': 'project_1:Markazi_province',
+          'TILED': true,
+          'TRANSPARENT': true
+        }
+      })
+    });
+
+    // ---------- ۴. لایه‌های وکتوری استان مرکزی ----------
+    const traffic_area = new ol.layer.Tile({
+      visible: false,
+      opacity: 0.7,
+      source: new ol.source.TileWMS({
+        url: 'http://localhost:8080/geoserver/project_1/wms',
+        params: { 'LAYERS': 'project_1:osm_traffic_a_free', 'TILED': true, 'TRANSPARENT': true }
+      })
+    });
+    const traffic_line = new ol.layer.Tile({
+      visible: false,
+      opacity: 0.7,
+      source: new ol.source.TileWMS({
+        url: 'http://localhost:8080/geoserver/project_1/wms',
+        params: { 'LAYERS': 'project_1:osm_traffic_free_1', 'TILED': true, 'TRANSPARENT': true }
+      })
+    });
+    const transport_area = new ol.layer.Tile({
+      visible: false,
+      opacity: 0.7,
+      source: new ol.source.TileWMS({
+        url: 'http://localhost:8080/geoserver/project_1/wms',
+        params: { 'LAYERS': 'project_1:osm_transport_a_free_1', 'TILED': true, 'TRANSPARENT': true }
+      })
+    });
+    const transport_line = new ol.layer.Tile({
+      visible: false,
+      opacity: 0.7,
+      source: new ol.source.TileWMS({
+        url: 'http://localhost:8080/geoserver/project_1/wms',
+        params: { 'LAYERS': 'project_1:osm_transport_free_1', 'TILED': true, 'TRANSPARENT': true }
+      })
+    });
+    const water = new ol.layer.Tile({
+      visible: false,
+      opacity: 0.7,
+      source: new ol.source.TileWMS({
+        url: 'http://localhost:8080/geoserver/project_1/wms',
+        params: { 'LAYERS': 'project_1:osm_water_a_free_1', 'TILED': true, 'TRANSPARENT': true }
+      })
+    });
+    const waterways = new ol.layer.Tile({
+      visible: false,
+      opacity: 0.7,
+      source: new ol.source.TileWMS({
+        url: 'http://localhost:8080/geoserver/project_1/wms',
+        params: { 'LAYERS': 'project_1:osm_waterways_free_1', 'TILED': true, 'TRANSPARENT': true }
+      })
+    });
+
+    const drawSource = new ol.source.Vector();
+    const drawLayer = new ol.layer.Vector({ source: drawSource });
+
+    // ---------- ۵. کنترل موقعیت موس (شامل طول/عرض جغرافیایی و UTM) ----------
+    const mousePositionControl = new ol.control.MousePosition({
+      coordinateFormat: function(coordinate) {
+        if (!coordinate) return '';
+
+        const lon = coordinate[0].toFixed(5);
+        const lat = coordinate[1].toFixed(5);
+
+        const utmCoords = ol.proj.transform(coordinate, 'EPSG:4326', 'EPSG:32639');
+        const easting = utmCoords[0].toFixed(1);
+        const northing = utmCoords[1].toFixed(1);
+
+        return `
+          <div class="coord-row">
+            <span>🌍 <span class="coord-crs">WGS 84 (4326)</span></span>
+            <span class="coord-val">Lon: ${lon} , Lat: ${lat}</span>
+          </div>
+          <div class="coord-row">
+            <span>🗺️ <span class="coord-crs">EPSG:32639 (UTM 39N)</span></span>
+            <span class="coord-val">E: ${easting} , N: ${northing}</span>
+          </div>
+        `;
+      },
+      projection: 'EPSG:4326',
+      className: 'custom-mouse-position',
+      target: document.getElementById('mouse-position'),
+      undefinedHTML: '🌍 موقعیت: خارج از محدوده نقشه'
+    });
+
+    // ---------- ۶. تنظیم نهایی نقشه و چیدمان لایه‌ها ----------
+    const map = new ol.Map({
+      target: 'map',
+      controls: ol.control.defaults.defaults().extend([mousePositionControl]),
+      layers: [
+        osmBaseLayer,     // لایه نقشه آنلاین جاده‌های کل ایران در زیرترین لایه
+        ortho,            // ارتوفتو با کیفیت اصلی و بدون کادر سفید
+        base,             // مرز استان
+        traffic_area,
+        traffic_line,
+        transport_area,
+        transport_line,
+        water,
+        waterways,
+        drawLayer         // لایه ترسیمات هندسی در بالاترین سطح
+      ],
+      view: new ol.View({
+        center: ol.proj.fromLonLat([49.7, 34.1]), // تمرکز پیش‌فرض روی استان مرکزی
+        zoom: 7
+      })
+    });
+
+    // مدیریت کنترل سوئیچ لایه‌ها (Layer Switcher)
+    document.getElementById('boundary').onchange = e => base.setVisible(e.target.checked);
+    document.getElementById('traffic1').onchange = e => traffic_area.setVisible(e.target.checked);
+    document.getElementById('traffic2').onchange = e => traffic_line.setVisible(e.target.checked);
+    document.getElementById('transport1').onchange = e => transport_area.setVisible(e.target.checked);
+    document.getElementById('transport2').onchange = e => transport_line.setVisible(e.target.checked);
+    document.getElementById('water').onchange = e => water.setVisible(e.target.checked);
+    document.getElementById('waterways').onchange = e => waterways.setVisible(e.target.checked);
+    document.getElementById('orthoCheck').onchange = e => ortho.setVisible(e.target.checked);
+
+    // ---------- ابزار ترسیم ----------
+    let draw = null;
+
+    document.addEventListener('keydown', function(e) {
+      if (e.key === "Enter" && draw) {
+        e.preventDefault();
+        if (draw.getActive && draw.getActive()) {
+          draw.finishDrawing();
+        }
+        map.removeInteraction(draw);
+        draw = null;
+      }
+    });
+
+    function addDraw(type) {
+      if (draw) map.removeInteraction(draw);
+      draw = new ol.interaction.Draw({
+        source: drawSource,
+        type: type
+      });
+      map.addInteraction(draw);
+    }
+
+    function undoDraw() {
+      const f = drawSource.getFeatures();
+      if (f.length > 0) drawSource.removeFeature(f[f.length - 1]);
+    }
+
+    function deleteDraw() {
+      drawSource.clear();
+      hidePopup();
+    }
+
+    function measureDistance() {
+      if (draw) map.removeInteraction(draw);
+      draw = new ol.interaction.Draw({
+        source: drawSource,
+        type: 'LineString'
+      });
+      map.addInteraction(draw);
+      draw.on('drawend', function(e) {
+        const len = ol.sphere.getLength(e.feature.getGeometry());
+        alert("طول: " + (len/1000).toFixed(2) + " کیلومتر");
+      });
+    }
+
+    function measureArea() {
+      if (draw) map.removeInteraction(draw);
+      draw = new ol.interaction.Draw({
+        source: drawSource,
+        type: 'Polygon'
+      });
+      map.addInteraction(draw);
+      draw.on('drawend', function(e) {
+        const area = ol.sphere.getArea(e.feature.getGeometry());
+        alert("مساحت: " + (area/1000000).toFixed(2) + " کیلومتر مربع");
+      });
+    }
+
+    function exportGeoJSON() {
+      const geo = new ol.format.GeoJSON().writeFeatures(
+        drawSource.getFeatures(),
+        { featureProjection: 'EPSG:3857' }
+      );
+      const blob = new Blob([geo], { type: 'application/json' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = "draw.geojson";
+      link.click();
+    }
+
+    // ---------- ابزار شناسایی عوارض (Identify) ----------
+    const popupEl = document.getElementById('popup');
+    const popupContent = document.getElementById('popup-content');
+    const popupCloser = document.getElementById('popup-closer');
+
+    function showPopup(pixel) {
+      popupEl.style.left = pixel[0] + 'px';
+      popupEl.style.top = pixel[1] + 'px';
+      popupEl.style.display = 'block';
+    }
+
+    function hidePopup() {
+      popupEl.style.display = 'none';
+    }
+
+    popupCloser.onclick = function() {
+      hidePopup();
+    };
+
+    const identifiableLayers = [
+      traffic_area,
+      traffic_line,
+      transport_area,
+      transport_line,
+      water,
+      waterways
+    ];
+
+    map.on('singleclick', function(evt) {
+      const coordinate = evt.coordinate;
+      const pixel = map.getPixelFromCoordinate(coordinate);
+      const view = map.getView();
+      const resolution = view.getResolution();
+      const projection = view.getProjection();
+      let found = false;
+
+      hidePopup();
+
+      const promises = identifiableLayers.map(layer => {
+        if (!layer.getVisible()) return Promise.resolve(null);
+        const url = layer.getSource().getFeatureInfoUrl(
+          coordinate,
+          resolution,
+          projection,
+          { 'INFO_FORMAT': 'application/json' }
+        );
+        if (!url) return Promise.resolve(null);
+        return fetch(url)
+          .then(r => r.json())
+          .then(data => {
+            if (data.features && data.features.length > 0) {
+              found = true;
+              const props = data.features[0].properties;
+              const heading = document.createElement('strong');
+              heading.textContent = 'مشخصات عارضه';
+              popupContent.replaceChildren(heading);
+              for (const [key, value] of Object.entries(props)) {
+                const line = document.createElement('div');
+                line.textContent = key + ': ' + String(value);
+                popupContent.append(line);
+              }
+              showPopup(pixel);
+              return true;
+            }
+            return null;
+          });
+      });
+
+      Promise.all(promises).then(() => {
+        if (!found) {
+          hidePopup();
+        }
+      }).catch(err => {
+        console.error('Identify error:', err);
+        hidePopup();
+      });
+    });
+  </script>
+</body>
+</html>

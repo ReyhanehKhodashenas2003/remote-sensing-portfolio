@@ -2,9 +2,26 @@
 
 **Reyhaneh Khodashenas** · University of Tehran
 
-This portfolio collects work on hyperspectral imagery, satellite geometry and environmental monitoring. Numbers correspond to project briefs in my CV. The lettered entries explore different parts of the same project.
+This portfolio collects work on hyperspectral imagery, satellite geometry, environmental monitoring, surface fitting and WebGIS. Numbers correspond to project briefs in my CV. The lettered entries explore different parts of the same project.
 
-## Reading the results
+## 18 · Markazi Province WebGIS
+
+[Map screenshot from the project report](18-markazi.png) · [Python raster processing](18-markazi-mosaic.py) · [OpenLayers viewer](18-markazi.html) · [Styles](18-markazi.css)
+
+This team project combines satellite imagery with provincial boundaries, transport and water layers. The viewer supports drawing, measurement and GeoJSON export. The Python script stretches the RGB bands of two Landsat 9 scenes and mosaics them into a georeferenced display image.
+
+* **Viewer:** Run `python -m http.server 8000 --bind 127.0.0.1` in this folder and open `http://127.0.0.1:8000/18-markazi.html`. The basemap and libraries require internet access. Additional layers require a local GeoServer with the `project_1` workspace, matching WMS layer names and cross-origin access for feature queries.
+* **Mosaic:** Install `numpy` and `rasterio>=1.4`. Run `python 18-markazi-mosaic.py bands --prefixes A B` with files named `A_SR_B4.TIF`, `A_SR_B3.TIF`, `A_SR_B2.TIF` and the corresponding B files in the same CRS. The output is `markazi_mosaic_rgb.tif`. The revised script was checked on synthetic rasters. The original scenes and server configuration are excluded.
+
+## 14 · 3D surface fitting
+
+[Surface and residuals](14-surface.png) · [Parameter covariance](14-covariance.png) · [Python](14-surface-fitting.py) · [MATLAB](surface_fitting_14.m)
+
+This team exercise fits a six-parameter quadratic surface and compares ordinary least squares, Cholesky factorization and Tikhonov regularization. The Python plots use 200 original observations. The fitted surface is effectively planar (`z ≈ 0.01x + 0.02y + 100`). The small residuals describe this sample only. The regularized covariance uses an approximate variance factor with 194 residual degrees of freedom for this sample.
+
+Run `python 14-surface-fitting.py data_msc.mat` with a MAT file containing matching vectors `X`, `Y` and `z`. The script prints coefficients and saves both plots. The original MAT file is excluded.
+
+## Notebook results
 
 Open a notebook to inspect saved figures, tables and console output. The Python files contain the corresponding code cells. These are archived results from coursework and research, including collaborative work. They have not been regenerated for this repository. Local paths and notebook metadata have been cleaned. Raw imagery, private workbooks and research checkpoints are excluded.
 
